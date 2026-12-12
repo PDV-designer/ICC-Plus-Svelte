@@ -32,6 +32,12 @@ const scenarios = [
     { name: 'up 1, down 2, up 1', steps: '+--+', totals: [90, 100, 110, 100] },
     { name: 'down 2, up 2, repeated', steps: '--++--++', totals: [110, 120, 110, 100, 110, 120, 110, 100] },
     { name: 'down 2, up 3, down 1', steps: '--+++-', totals: [110, 120, 110, 100, 90, 100] },
+    // The score requires the point total to be 105 or more, which is never true here, so a minus
+    // press below 0 gives no points.
+    { name: 'down 1, up 1, score requirement not met', steps: '-+', totals: [100, 100], score: { requireds: [{ required: true, requireds: [], orRequired: [], id: '', type: 'points', reqId: 'pt', reqId1: '', reqId2: '', reqId3: '', reqPoints: 105, cmpType: 0, operator: '2', showRequired: false, beforeText: '', afterText: '' }] } },
+    // The score requires the point total to be 105 or less. The first minus press gives 10 points.
+    // The second gives none, because the total is then 110.
+    { name: 'down 2, up 2, score requirement met for the first press only', steps: '--++', totals: [110, 110, 110, 100], score: { requireds: [{ required: true, requireds: [], orRequired: [], id: '', type: 'points', reqId: 'pt', reqId1: '', reqId2: '', reqId3: '', reqPoints: 105, cmpType: 0, operator: '4', showRequired: false, beforeText: '', afterText: '' }] } },
     {
         // The score requires the point total to be 105 or less. That is true before the minus step
         // and false after it, and the plus step still has to take the 10 points back.
