@@ -40,6 +40,16 @@ const scenarios = [
         totals: [110, 100],
         score: { requireds: [{ required: true, requireds: [], orRequired: [], id: '', type: 'points', reqId: 'pt', reqId1: '', reqId2: '', reqId3: '', reqPoints: 105, cmpType: 0, operator: '4', showRequired: false, beforeText: '', afterText: '' }] },
     },
+    // 'Multiply by number of selections': the step that reaches count n is worth n times the score,
+    // on both sides of 0. Reaching 1 or -1 moves 10 points, reaching 2 or -2 moves 20.
+    { name: 'multiplied score, above 0', steps: '++--', totals: [90, 70, 90, 100], score: { multiplyByTimes: true } },
+    { name: 'multiplied score, below 0', steps: '--++', totals: [110, 130, 110, 100], score: { multiplyByTimes: true } },
+    // The point type cannot go below 0. Going from -1 to 0 takes back 150 of the 250 points, which is
+    // allowed. The check must not treat the step as costing 300.
+    { name: 'multiplied score, point type cannot go below 0', steps: '-+', totals: [250, 100], score: { multiplyByTimes: true, value: 150 }, point: { belowZeroNotAllowed: true } },
+    // Loading a saved build has to give the same total as pressing the buttons.
+    { name: 'multiplied score, saved build loaded at -2', load: 'c1/ON#-2', steps: '', totals: [], total: 130, score: { multiplyByTimes: true } },
+    { name: 'multiplied score, saved build loaded at -2, then up 2', load: 'c1/ON#-2', steps: '++', totals: [110, 100], score: { multiplyByTimes: true } },
 ];
 
 const server = await createServer({
@@ -56,7 +66,7 @@ const server = await createServer({
 let failures = 0;
 try {
     const store = await server.ssrLoadModule('/src/lib/store/store.svelte.ts');
-    const { app, choiceMap, pointTypeMap, activatedMap, selectedOneMore, selectedOneLess } = store;
+    const { app, choiceMap, pointTypeMap, activatedMap, selectedOneMore, selectedOneLess, loadActivated } = store;
 
     for (const scenario of scenarios) {
         app.rows.length = 0;
@@ -65,7 +75,7 @@ try {
         pointTypeMap.clear();
         activatedMap.clear();
 
-        const point = { id: 'pt', name: 'Points', startingSum: START, activatedId: '', beforeText: '', afterText: '' };
+        const point = { id: 'pt', name: 'Points', startingSum: START, initValue: START, activatedId: '', beforeText: '', afterText: '', ...scenario.point };
         const score = { id: 'pt', idx: 's1', value: VALUE, type: '', requireds: [], beforeText: '', afterText: '', showScore: true, ...scenario.score };
         const choice = {
             id: 'c1', title: 'Choice', text: '', image: '', template: 1, objectWidth: '',
@@ -80,6 +90,9 @@ try {
         pointTypeMap.set(point.id, point);
         choiceMap.set(choice.id, { choice, row });
 
+        if (scenario.load) await loadActivated(scenario.load);
+        const loadedTotal = point.startingSum;
+
         const seen = [];
         for (const step of scenario.steps) {
             if (step === '+') await selectedOneMore(choice, row, { linkedObjects: [] });
@@ -87,10 +100,15 @@ try {
             seen.push(point.startingSum);
         }
 
-        const ok = seen.length === scenario.totals.length && seen.every((v, i) => v === scenario.totals[i]);
+        const loadOk = typeof scenario.total === 'undefined' || loadedTotal === scenario.total;
+        const ok = loadOk && seen.length === scenario.totals.length && seen.every((v, i) => v === scenario.totals[i]);
         if (!ok) failures += 1;
-        console.log(`${ok ? 'PASS' : 'FAIL'}  ${scenario.name} (${scenario.steps})`);
-        if (!ok) {
+        console.log(`${ok ? 'PASS' : 'FAIL'}  ${scenario.name}${scenario.steps ? ` (${scenario.steps})` : ''}`);
+        if (!loadOk) {
+            console.log(`      expected total after loading: ${scenario.total}`);
+            console.log(`      actual total after loading:   ${loadedTotal}`);
+        }
+        if (!ok && scenario.totals.length > 0) {
             console.log(`      expected totals: ${scenario.totals.join(', ')}`);
             console.log(`      actual totals:   ${seen.join(', ')}`);
         }
