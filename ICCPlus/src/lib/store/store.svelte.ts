@@ -5854,7 +5854,8 @@ async function deselectCalculateScore(localChoice: Choice | SelectableAddon, tmp
         let isActive = false;
         if (options.isMultiple) {
             if (typeof score[key] === 'undefined') score[key] = [];
-            isActive = options.isPos ? !!score[key][options.selNum] : !score[key][options.selNum];
+            // Below 0, a minus press gives the score's points only if the score's requirements are met.
+            isActive = options.isPos ? !!score[key][options.selNum] : !score[key][options.selNum] && checkRequirements(score.requireds);
         } else {
             isActive = !!score.isActive;
         }
