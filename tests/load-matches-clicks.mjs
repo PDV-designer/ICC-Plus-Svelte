@@ -1,0 +1,175 @@
+// Checks that loading a saved build gives the same point totals as the button presses that made it.
+//
+// Run from ICCPlus/ or ICCPlus_Viewer/ after `npm install`:
+//   node ../tests/load-matches-clicks.mjs
+//
+// For each project below, the script tries every sequence of up to MAX_STEPS actions from a state
+// with nothing selected. After each sequence it records the point totals and counts, takes the save
+// string the app would write, loads that string into a newly built copy of the project, and
+// compares the totals and counts.
+// It exits with code 1 if any sequence gives a different result after loading, except in the
+// projects marked `known`, where loading is already known to differ. Those are reported only.
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+import path from 'node:path';
+
+const root = process.cwd();
+const require = createRequire(path.join(root, 'package.json'));
+const load = (name) => import(pathToFileURL(require.resolve(name)).href);
+const { createServer } = await load('vite');
+const { svelte } = await load('@sveltejs/vite-plugin-svelte');
+
+// The store reads these browser globals when it is imported.
+globalThis.window ??= { innerWidth: 1280, addEventListener() {}, removeEventListener() {} };
+globalThis.document ??= { createElement: () => ({ innerHTML: '', textContent: '' }), activeElement: null };
+globalThis.CSS ??= { supports: () => false, escape: (v) => String(v) };
+
+const MAX_STEPS = Number(process.env.MAX_STEPS ?? 5);
+
+const point = (id, start, extra = {}) => ({ id, name: id, startingSum: start, initValue: start, activatedId: '', beforeText: '', afterText: '', ...extra });
+const score = (pointId, value, extra = {}) => ({ id: pointId, idx: `s-${Math.random()}`, value, type: '', requireds: [], beforeText: '', afterText: '', showScore: true, ...extra });
+const base = (id) => ({ id, title: id, text: '', image: '', template: 1, objectWidth: '', isActive: false, multipleUseVariable: 0, selectedThisManyTimesProp: 0, requireds: [], addons: [], groups: [], scores: [] });
+// A choice with "Can Be Selected Multiple Times" and "Use a Simple Variable" that can go from -3 to 3.
+const multi = (id, scores, extra = {}) => ({ ...base(id), isSelectableMultiple: true, isMultipleUseVariable: true, numMultipleTimesMinus: -3, numMultipleTimesPluss: 3, initMultipleTimesMinus: -3, scores, ...extra });
+const plain = (id, scores = [], extra = {}) => ({ ...base(id), scores, ...extra });
+const req = (fields) => ({ required: true, requireds: [], orRequired: [], id: '', reqId: '', reqId1: '', reqId2: '', reqId3: '', reqPoints: 0, showRequired: false, beforeText: '', afterText: '', ...fields });
+const needsChoice = (id) => ({ requireds: [req({ type: 'id', reqId: id })] });
+// operator '2' is "greater than or equal", '4' is "less than or equal".
+const needsPoints = (pointId, operator, n) => ({ requireds: [req({ type: 'points', reqId: pointId, cmpType: 0, operator, reqPoints: n })] });
+
+// Each project has one multi-select choice, A, and ordinary choices B and sometimes C.
+const projects = [
+    {
+        name: 'score with no requirement',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10)]), plain('B')] }),
+    },
+    {
+        name: 'multiplied score with no requirement',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, { multiplyByTimes: true })]), plain('B')] }),
+    },
+    {
+        name: 'score that requires B',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsChoice('B'))]), plain('B')] }),
+    },
+    {
+        name: 'multiplied score that requires B',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, { ...needsChoice('B'), multiplyByTimes: true })]), plain('B')] }),
+    },
+    {
+        name: 'score that requires B, point type cannot go under 0, C costs 25',
+        build: () => ({ points: [point('pt', 20, { belowZeroNotAllowed: true })], choices: [multi('A', [score('pt', 10, needsChoice('B'))]), plain('B'), plain('C', [score('pt', 25)])] }),
+    },
+    // In the projects below, loading does not always match the button presses. The last one also
+    // differs when A stays above 0.
+    {
+        known: true,
+        name: 'score that requires its own point type to be 105 or less',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '4', 105))]), plain('B', [score('pt', -10)])] }),
+    },
+    {
+        known: true,
+        name: 'score that requires its own point type to be 95 or more',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '2', 95))]), plain('B', [score('pt', 10)])] }),
+    },
+    {
+        known: true,
+        name: 'score that B discounts by 5',
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10)]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
+    },
+    {
+        known: true,
+        name: 'score with the expression {pt2} + 10, where B adds 5 to pt2',
+        build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
+    },
+];
+
+const server = await createServer({
+    configFile: false,
+    root,
+    logLevel: 'error',
+    plugins: [svelte()],
+    resolve: { alias: { $lib: path.join(root, 'src/lib') } },
+    server: { middlewareMode: true, hmr: false, ws: false },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true },
+});
+
+let failedProjects = 0;
+try {
+    const store = await server.ssrLoadModule('/src/lib/store/store.svelte.ts');
+    const { app, choiceMap, pointTypeMap, activatedMap, rowMap, selectedOneMore, selectedOneLess, selectObject, deselectObject, loadActivated, getSelectedObjectId } = store;
+
+    const setUp = (project) => {
+        const world = project.build();
+        const row = { id: 'r1', title: '', objects: world.choices, allowedChoices: 0, currentChoices: 0, requireds: [] };
+        for (const [id] of rowMap) if (id === 'r1') rowMap.delete(id);
+        app.rows.length = 0;
+        app.pointTypes.length = 0;
+        choiceMap.clear();
+        pointTypeMap.clear();
+        activatedMap.clear();
+        app.rows.push(row);
+        rowMap.set(row.id, row);
+        for (const p of world.points) { app.pointTypes.push(p); pointTypeMap.set(p.id, p); }
+        for (const c of world.choices) choiceMap.set(c.id, { choice: c, row });
+        return { ...world, row };
+    };
+    // Actions: 'A+' and 'A-' press the multi-select's buttons. 'B' and 'C' click an ordinary choice.
+    const actionsFor = (world) => world.choices.flatMap(c => c.isSelectableMultiple ? [`${c.id}+`, `${c.id}-`] : [c.id]);
+    const act = async (world, action) => {
+        const choice = world.choices.find(c => c.id === action[0]);
+        const options = { linkedObjects: [] };
+        if (action.endsWith('+')) await selectedOneMore(choice, world.row, options);
+        else if (action.endsWith('-')) await selectedOneLess(choice, world.row, options);
+        else if (choice.isActive) await deselectObject(choice, world.row, options);
+        else await selectObject(choice, world.row, options);
+    };
+    const snapshot = (world) => [
+        ...world.points.map(p => `${p.id}=${p.startingSum}`),
+        ...world.choices.map(c => `${c.id}:${c.isSelectableMultiple ? c.multipleUseVariable : Number(c.isActive)}`),
+    ].join(' ');
+
+    for (const project of projects) {
+        const actions = actionsFor(setUp(project));
+        let tried = 0;
+        const mismatches = { above: [], below: [] };
+
+        let sequences = [[]];
+        for (let length = 1; length <= MAX_STEPS; length++) {
+            sequences = sequences.flatMap(seq => actions.map(a => [...seq, a]));
+            for (const seq of sequences) {
+                const world = setUp(project);
+                let wentBelow = false;
+                for (const action of seq) {
+                    await act(world, action);
+                    if (world.choices[0].multipleUseVariable < 0) wentBelow = true;
+                }
+                const clicked = snapshot(world);
+                const saved = getSelectedObjectId();
+                // Load into a newly built copy of the project, as opening the page and loading a save does.
+                const fresh = setUp(project);
+                await loadActivated(saved);
+                const loaded = snapshot(fresh);
+                tried += 1;
+                if (clicked !== loaded) (wentBelow ? mismatches.below : mismatches.above).push({ seq: seq.join(' '), saved, clicked, loaded });
+            }
+        }
+
+        const total = mismatches.above.length + mismatches.below.length;
+        if (total > 0 && !project.known) failedProjects += 1;
+        console.log(`${total === 0 ? 'PASS ' : project.known ? 'KNOWN' : 'FAIL '}  ${project.name}: ${tried} sequences, ${mismatches.below.length} differ after loading where A went below 0, ${mismatches.above.length} differ where it did not`);
+        for (const [label, list] of [['A went below 0', mismatches.below], ['A stayed at 0 or above', mismatches.above]]) {
+            if (list.length === 0) continue;
+            const first = list[0];
+            console.log(`      shortest case where ${label}: ${first.seq}`);
+            console.log(`        after the presses: ${first.clicked}`);
+            console.log(`        save string:       ${first.saved || '(empty)'}`);
+            console.log(`        after loading:     ${first.loaded}`);
+        }
+    }
+} finally {
+    await server.close();
+}
+
+console.log(failedProjects === 0 ? '\nLoading matched the button presses in every project that is not marked known.' : `\n${failedProjects} project(s) not marked known had sequences that differ after loading.`);
+process.exit(failedProjects === 0 ? 0 : 1);
