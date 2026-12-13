@@ -104,17 +104,47 @@ const projects = [
         expect: { 'A- A-': 'pt=130 A:-2 B:0', 'A- A- B': 'pt=115 A:-2 B:1', 'B A- A-': 'pt=115 A:-2 B:1', 'B A- A- B': 'pt=130 A:-2 B:0' },
         build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, { multiplyByTimes: true })]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
     },
-    // In the projects below, loading does not always match the button presses. The last one also
-    // differs when A stays above 0.
+    // Scores whose requirement depends on their own point type. Each press is decided against the total
+    // without that press and any later press of the same score, so an earlier press still counts.
     {
-        known: true,
+        name: 'score that costs 10 and requires its own point type to be 10 or more, starting at 25',
+        // The first two presses can be paid for. The third cannot, because only 5 points are left.
+        expect: {
+            'A+': 'pt=15 A:1 B:0',
+            'A+ A+': 'pt=5 A:2 B:0',
+            'A+ A+ A+': 'pt=5 A:3 B:0',
+            'A+ A+ A+ B': 'pt=5 A:3 B:1',
+            'B A+ A+ A+': 'pt=5 A:3 B:1',
+            'A+ A+ A+ B B': 'pt=5 A:3 B:0',
+        },
+        build: () => ({ points: [point('pt', 25)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '2', 10))]), plain('B', [score('pt', -10)])] }),
+    },
+    {
+        name: 'multiplied score that costs 10 and requires its own point type to be 10 or more, starting at 25',
+        // The first press costs 10. The second would cost 20 and is decided against the 15 points left.
+        expect: { 'A+ A+': 'pt=-5 A:2 B:0', 'A+ A+ A+': 'pt=-5 A:3 B:0', 'B A+ A+ A+': 'pt=5 A:3 B:1' },
+        build: () => ({ points: [point('pt', 25)], choices: [multi('A', [score('pt', 10, { ...needsPoints('pt', '2', 10), multiplyByTimes: true })]), plain('B', [score('pt', -10)])] }),
+    },
+    {
+        name: 'the same multiplied score in a point type that cannot go under 0',
+        // The second press would take the total under 0, so the app refuses it and the count stays at 1.
+        expect: { 'A+ A+': 'pt=15 A:1 B:0', 'B A+ A+': 'pt=5 A:2 B:1' },
+        build: () => ({ points: [point('pt', 25, { belowZeroNotAllowed: true })], choices: [multi('A', [score('pt', 10, { ...needsPoints('pt', '2', 10), multiplyByTimes: true })]), plain('B', [score('pt', -10)])] }),
+    },
+    {
+        name: 'score that requires its own point type to be 95 or more',
+        expect: { 'A+': 'pt=90 A:1 B:0', 'A+ B B': 'pt=90 A:1 B:0', 'A+ A+': 'pt=90 A:2 B:0', 'B A+': 'pt=90 A:1 B:1', 'A+ B': 'pt=90 A:1 B:1' },
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '2', 95))]), plain('B', [score('pt', 10)])] }),
+    },
+    {
         name: 'score that requires its own point type to be 105 or less',
+        expect: { 'A-': 'pt=110 A:-1 B:0', 'A- A-': 'pt=110 A:-2 B:0', 'B A- A- B': 'pt=110 A:-2 B:0', 'A- A- B': 'pt=110 A:-2 B:1' },
         build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '4', 105))]), plain('B', [score('pt', -10)])] }),
     },
     {
-        known: true,
-        name: 'score that requires its own point type to be 95 or more',
-        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '2', 95))]), plain('B', [score('pt', 10)])] }),
+        name: 'ordinary choice whose score costs 10 and requires its own point type to be 95 or more',
+        expect: { 'A': 'pt=90 A:1 B:0', 'A B': 'pt=90 A:1 B:1', 'B A': 'pt=90 A:1 B:1', 'A B B': 'pt=90 A:1 B:0', 'A A': 'pt=100 A:0 B:0' },
+        build: () => ({ points: [point('pt', 100)], choices: [plain('A', [score('pt', 10, needsPoints('pt', '2', 95))]), plain('B', [score('pt', 10)])] }),
     },
 ];
 
