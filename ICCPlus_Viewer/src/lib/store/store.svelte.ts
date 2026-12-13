@@ -4443,6 +4443,65 @@ async function updateCount(localChoice: Choice | SelectableAddon, dChoice: Choic
     if (appliedNum === totalNum) await removeCount(localChoice, dChoice);
 }
 
+// True when a score's requirements read the score's own point type.
+function requiresOwnPoint(score: Score) {
+    const uses = (reqs?: Requireds[]): boolean => !!reqs && reqs.some(req =>
+        ((req.type === 'points' || req.type === 'pointCompare') && req.reqId === score.id)
+        || (req.cmpType === POINT && req.reqId1 === score.id)
+        || (!!req.more && req.more.some(more => more.cmpType === POINT && more.id === score.id))
+        || uses(req.requireds)
+        || uses(req.orRequireds));
+
+    return uses(score.requireds);
+}
+
+// For a score whose requirements read its own point type. Decides again, for every press of the choice, whether the
+// score's points apply, and returns the change it made to the point total. Each press is checked against the total
+// without that press and any later press, so the result does not depend on the order in which things were selected.
+function settleOwnPointScore(aChoice: Choice | SelectableAddon, aScore: Score, point: PointType) {
+    const startSum = point.startingSum;
+    let val = aScore.discountIsOn && typeof aScore.discountScore !== 'undefined' && aScore.appliedDiscount ? aScore.discountScore : aScore.value;
+    val = point.allowFloat ? val : Math.floor(val);
+    // Decides one press. own is the change that press makes to the point total when it applies, and later is the
+    // change already made by that press and the later ones.
+    const settle = (isApplied: boolean, own: number, later: number): boolean => {
+        point.startingSum -= later;
+        const isMet = checkRequirements(aScore.requireds);
+        point.startingSum += later;
+
+        const isWanted = isMet && (isApplied || !(point.belowZeroNotAllowed && point.startingSum + own < 0));
+        if (isWanted && !isApplied) point.startingSum += own;
+        if (!isWanted && isApplied) point.startingSum -= own;
+
+        return isWanted;
+    };
+
+    if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable) {
+        const count = aChoice.multipleUseVariable;
+        // Above 0 a press takes the score's points and below 0 it gives them.
+        const flags = count > 0 ? (aScore.isActiveMul ??= []) : (aScore.isActiveMulMinus ??= []);
+        const first = count > 0 ? 0 : 1;
+        const last = count > 0 ? count - 1 : -count;
+        const own = (l: number) => count > 0 ? -(aScore.multiplyByTimes ? val * (l + 1) : val) : (aScore.multiplyByTimes ? val * l : val);
+
+        for (let l = first; l <= last; l++) {
+            let later = 0;
+            for (let m = l; m <= last; m++) {
+                if (flags[m]) later += own(m);
+            }
+            flags[l] = settle(!!flags[l], own(l), later);
+        }
+    } else if (aChoice.isActive) {
+        if (settle(!!aScore.isActive, -val, aScore.isActive ? -val : 0)) {
+            aScore.isActive = true;
+        } else {
+            delete aScore.isActive;
+        }
+    }
+
+    return point.startingSum - startSum;
+}
+
 // For a multi-select whose count is below 0. When the value of a score changes by diff, changes the points given by
 // the minus presses already made by the same amount, and returns the change it made to the point total.
 function adjustMinusScore(aChoice: Choice | SelectableAddon, aScore: Score, point: PointType, diff: number) {
@@ -4638,8 +4697,18 @@ async function deselectUpdateScore(localChoice: Choice | SelectableAddon, localR
                 if (localChoice.id === aChoice.id && localChoice.isSelectableMultiple && localChoice.isMultipleUseVariable) {
                     scoreLeng = 0;
                 }
+                // A score whose requirements read its own point type is settled press by press instead.
+                const isOwnPoint = requiresOwnPoint(aScore);
+                if (isOwnPoint) {
+                    const change = settleOwnPointScore(aChoice, aScore, point);
+                    if (change !== 0) {
+                        thisTmpScores.set(aScore.id, -change);
+                        isChanged = true;
+                        changedScores.add(aScore.idx);
+                    }
+                }
                 for (let k = 0; k < scoreLeng; k++) {
-                    if (!aChoice.isActive) break;
+                    if (!aChoice.isActive || isOwnPoint) break;
 
                     const lScore = hasScore ? localChoice.scores[k] : null;
                     const tmpScore = lScore ? (thisTmpScores.get(lScore.id) || tmpScores.get(lScore.id) || 0) : 0;
@@ -5098,8 +5167,18 @@ export async function selectUpdateScore(localChoice: Choice | SelectableAddon | 
             if (!changedScores.has(aScore.idx)) {
                 const hasScore = localChoice && localChoice.scores.length > 0;
                 const scoreLeng = localChoice && localChoice.scores.length || 1;
+                // A score whose requirements read its own point type is settled press by press instead.
+                const isOwnPoint = requiresOwnPoint(aScore);
+                if (isOwnPoint) {
+                    const change = settleOwnPointScore(aChoice, aScore, point);
+                    if (change !== 0) {
+                        thisTmpScores.set(aScore.id, -change);
+                        isChanged = true;
+                        changedScores.add(aScore.idx);
+                    }
+                }
                 for (let k = 0; k < scoreLeng; k++) {
-                    if (!aChoice.isActive) break;
+                    if (!aChoice.isActive || isOwnPoint) break;
                     
                     const lScore = hasScore ? localChoice.scores[k] : null;
                     const tmpScore = lScore ? (thisTmpScores.get(lScore.id) || tmpScores.get(lScore.id) || 0) : 0;
@@ -8598,8 +8677,18 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
             if (!changedScores.has(aScore.idx)) {
                 const hasScore = localChoice && localChoice.scores.length > 0;
                 const scoreLeng = localChoice && localChoice.scores.length || 1;
+                // A score whose requirements read its own point type is settled press by press instead.
+                const isOwnPoint = requiresOwnPoint(aScore);
+                if (isOwnPoint) {
+                    const change = settleOwnPointScore(aChoice, aScore, point);
+                    if (change !== 0) {
+                        thisTmpScores.set(aScore.id, -change);
+                        isChanged = true;
+                        changedScores.add(aScore.idx);
+                    }
+                }
                 for (let k = 0; k < scoreLeng; k++) {
-                    if (!aChoice.isActive) break;
+                    if (!aChoice.isActive || isOwnPoint) break;
                     
                     const lScore = hasScore ? localChoice.scores[k] : null;
                     const tmpScore = lScore ? (tmpScores.get(lScore.id) || 0) : 0;
