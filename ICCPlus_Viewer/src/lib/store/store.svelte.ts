@@ -4443,6 +4443,27 @@ async function updateCount(localChoice: Choice | SelectableAddon, dChoice: Choic
     if (appliedNum === totalNum) await removeCount(localChoice, dChoice);
 }
 
+// For a multi-select whose count is below 0. Makes the points given by the minus presses already made match
+// whether the score's requirements are met now, and returns the change it made to the point total.
+function updateMinusScore(aChoice: Choice | SelectableAddon, aScore: Score, point: PointType, isMet: boolean) {
+    let scoreVal = aScore.discountIsOn && typeof aScore.discountScore !== 'undefined' && aScore.appliedDiscount ? aScore.discountScore : aScore.value;
+    scoreVal = point.allowFloat ? scoreVal : Math.floor(scoreVal);
+    if (typeof aScore.isActiveMulMinus === 'undefined') aScore.isActiveMulMinus = [];
+
+    let change = 0;
+    for (let l = Math.abs(aChoice.multipleUseVariable); l >= 1; l--) {
+        if (!!aScore.isActiveMulMinus[l] === isMet) continue;
+
+        // The minus press that reached count -l is worth l times the score.
+        const sValue = aScore.multiplyByTimes ? scoreVal * l : scoreVal;
+        change += isMet ? sValue : -sValue;
+        aScore.isActiveMulMinus[l] = isMet;
+    }
+    point.startingSum += change;
+
+    return change;
+}
+
 async function deselectUpdateScore(localChoice: Choice | SelectableAddon, localRow: Row, tmpScores: TempScore, count: number, changedScores = new Set<string>(), scoreUpdate: string[] = [], options: ChoiceOptions) {
     const activated = Array.from(activatedMap.keys());
     const newOptions = {...options};
@@ -4625,6 +4646,18 @@ async function deselectUpdateScore(localChoice: Choice | SelectableAddon, localR
                     }
                     if (lPoint) lPoint.startingSum -= tmpScore;
                     if (beforeDeselected === afterDeselected) continue;
+                    if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && aChoice.multipleUseVariable < 0) {
+                        // Below 0 the points come from minus presses. The choice's own press has already handled its own score.
+                        if (!localChoice || localChoice.id !== aChoice.id) {
+                            const change = updateMinusScore(aChoice, aScore, point, afterDeselected);
+                            if (change !== 0) {
+                                thisTmpScores.set(aScore.id, -change);
+                                isChanged = true;
+                                changedScores.add(aScore.idx);
+                            }
+                        }
+                        continue;
+                    }
 
                     if (!aScore.setValue) setScoreValue(point, aScore, aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable, aChoice.multipleUseVariable);
                     let scoreVal = aScore.appliedDiscount && typeof aScore.discountScore !== 'undefined' ? aScore.discountScore : aScore.value;
@@ -5065,6 +5098,18 @@ export async function selectUpdateScore(localChoice: Choice | SelectableAddon | 
                         rPoint.startingSum += tmpPoint;
                     }
                     if (beforeSelected === afterSelected) continue;
+                    if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && aChoice.multipleUseVariable < 0) {
+                        // Below 0 the points come from minus presses. The choice's own press has already handled its own score.
+                        if (!localChoice || localChoice.id !== aChoice.id) {
+                            const change = updateMinusScore(aChoice, aScore, point, afterSelected);
+                            if (change !== 0) {
+                                thisTmpScores.set(aScore.id, -change);
+                                isChanged = true;
+                                changedScores.add(aScore.idx);
+                            }
+                        }
+                        continue;
+                    }
 
                     if (!aScore.setValue) setScoreValue(point, aScore, aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable, aChoice.multipleUseVariable - 1);
                     let scoreVal = aScore.discountIsOn && typeof aScore.discountScore !== 'undefined' && aScore.appliedDiscount ? aScore.discountScore : aScore.value;
@@ -8522,6 +8567,18 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
                     }
                     if (lPoint) lPoint.startingSum -= tmpScore;
                     if (beforeSelected === afterSelected) continue;
+                    if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && aChoice.multipleUseVariable < 0) {
+                        // Below 0 the points come from minus presses. The choice's own press has already handled its own score.
+                        if (!localChoice || localChoice.id !== aChoice.id) {
+                            const change = updateMinusScore(aChoice, aScore, point, afterSelected);
+                            if (change !== 0) {
+                                thisTmpScores.set(aScore.id, -change);
+                                isChanged = true;
+                                changedScores.add(aScore.idx);
+                            }
+                        }
+                        continue;
+                    }
 
                     if (!aScore.setValue) setScoreValue(point, aScore, aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable, aChoice.multipleUseVariable);
                     let scoreVal = aScore.discountIsOn && typeof aScore.discountScore !== 'undefined' && aScore.appliedDiscount ? aScore.discountScore : aScore.value;
