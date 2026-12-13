@@ -3361,7 +3361,9 @@ export function checkPoints(localChoice: Choice | SelectableAddon, isSel: boolea
         }
 
         if (score.multiplyByTimes) {
-            scoreVal = scoreVal * (Math.abs(localChoice.multipleUseVariable) + 1);
+            // Pressing plus below 0 takes back the step that reached the current count, which is worth that count times the score.
+            const isUndoMinus = isSel && localChoice.multipleUseVariable < 0;
+            scoreVal = scoreVal * (isUndoMinus ? Math.abs(localChoice.multipleUseVariable) : Math.abs(localChoice.multipleUseVariable) + 1);
         }
 
         const data = scoreMap.get(score.id);
@@ -5869,7 +5871,8 @@ async function deselectCalculateScore(localChoice: Choice | SelectableAddon, tmp
                 }
                 val = point.allowFloat ? val : Math.floor(val);
                 if (options.isMultiple && score.multiplyByTimes) {
-                    val = val * (options.selNum + 1);
+                    // The step that reaches count n is worth n times the score. Above 0 selNum is n - 1, below 0 it is n.
+                    val = val * (options.isPos ? options.selNum + 1 : options.selNum);
                 }
                 point.startingSum += val;
                 let tmpScore = tmpScores.get(score.id);
@@ -5954,7 +5957,8 @@ async function selectCalculateScore(localChoice: Choice | SelectableAddon, tmpSc
                 val = point.allowFloat ? val : Math.floor(val);
                 if (options.isMultiple && score[key]) {
                     if (score.multiplyByTimes) {
-                        val = val * (options.selNum + 1);
+                        // The step that reaches count n is worth n times the score. Above 0 selNum is n - 1, below 0 it is n.
+                        val = val * (options.isPos ? options.selNum + 1 : options.selNum);
                     }
                     if (options.isPos) {
                         score[key][options.selNum] = true;
