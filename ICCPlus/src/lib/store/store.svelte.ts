@@ -4548,6 +4548,14 @@ async function deselectUpdateScore(localChoice: Choice | SelectableAddon, localR
                     let mul = aChoice.multipleUseVariable;
                     let isChangedMul = false;
                     let totalScore = 0;
+                    if (aChoice.multipleUseVariable < 0) {
+                        // tmpDisScore is the score's old value minus its new one.
+                        const change = adjustMinusScore(aChoice, aScore, point, -aScore.tmpDisScore);
+                        if (change !== 0) {
+                            totalScore -= change;
+                            isChangedMul = true;
+                        }
+                    }
 
                     if (aScore.discounts && aScore.discounts.length > 0) {
                         for (let k = 0; k < aScore.discounts.length; k++) {
@@ -4995,6 +5003,14 @@ export async function selectUpdateScore(localChoice: Choice | SelectableAddon | 
                     let mul = aChoice.multipleUseVariable;
                     let isChangedMul = false;
                     let totalScore = 0;
+                    if (aChoice.multipleUseVariable < 0) {
+                        // tmpDisScore is the score's old value minus its new one.
+                        const change = adjustMinusScore(aChoice, aScore, point, -aScore.tmpDisScore);
+                        if (change !== 0) {
+                            totalScore -= change;
+                            isChangedMul = true;
+                        }
+                    }
 
                     if (aScore.discounts && aScore.discounts.length > 0) {
                         for (let k = 0; k < aScore.discounts.length; k++) {
@@ -8539,6 +8555,14 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
                 if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && typeof aChoice.numMultipleTimesMinus !== 'undefined') {
                     let isChangedMul = false;
                     let totalScore = 0;
+                    if (aChoice.multipleUseVariable < 0) {
+                        // tmpDisScore is the score's old value minus its new one.
+                        const change = adjustMinusScore(aChoice, aScore, point, -aScore.tmpDisScore);
+                        if (change !== 0) {
+                            totalScore -= change;
+                            isChangedMul = true;
+                        }
+                    }
                     for (let k = mul - 1; k >= 0; k--) {
                         if (aChoice.isActive && aScore.isActiveMul && aScore.isActiveMul[k]) {
                             let tmpScore = aScore.multiplyByTimes ? aScore.tmpDisScore * (k + 1) : aScore.tmpDisScore;
