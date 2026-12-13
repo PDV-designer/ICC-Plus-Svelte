@@ -85,6 +85,25 @@ const projects = [
         expect: { 'A- A-': 'pt=130 pt2=0 A:-2 B:0', 'A- A- B': 'pt=145 pt2=5 A:-2 B:1', 'A- A- B A+': 'pt=115 pt2=5 A:-1 B:1' },
         build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10', multiplyByTimes: true })]), plain('B', [score('pt2', -5)])] }),
     },
+    {
+        name: 'score that B discounts by 5',
+        // The score is worth 10 without the discount and 5 with it, on both sides of 0.
+        expect: {
+            'A+ B': 'pt=95 A:1 B:1',
+            'B A-': 'pt=105 A:-1 B:1',
+            'A- B': 'pt=105 A:-1 B:1',
+            'A- A- B': 'pt=110 A:-2 B:1',
+            'A- B B': 'pt=110 A:-1 B:0',
+            'A- B A+': 'pt=100 A:0 B:1',
+            'B A- B': 'pt=110 A:-1 B:0',
+        },
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10)]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
+    },
+    {
+        name: 'multiplied score that B discounts by 5',
+        expect: { 'A- A-': 'pt=130 A:-2 B:0', 'A- A- B': 'pt=115 A:-2 B:1', 'B A- A-': 'pt=115 A:-2 B:1', 'B A- A- B': 'pt=130 A:-2 B:0' },
+        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, { multiplyByTimes: true })]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
+    },
     // In the projects below, loading does not always match the button presses. The last one also
     // differs when A stays above 0.
     {
@@ -96,11 +115,6 @@ const projects = [
         known: true,
         name: 'score that requires its own point type to be 95 or more',
         build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10, needsPoints('pt', '2', 95))]), plain('B', [score('pt', 10)])] }),
-    },
-    {
-        known: true,
-        name: 'score that B discounts by 5',
-        build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10)]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
     },
 ];
 
@@ -168,6 +182,7 @@ try {
                     if (world.choices[0].multipleUseVariable < 0) wentBelow = true;
                 }
                 const clicked = snapshot(world);
+                if (process.env.TRACE && seq.join(' ') === process.env.TRACE) console.log(`      TRACE ${project.name}: ${clicked}`);
                 const want = expected[seq.join(' ')];
                 if (typeof want !== 'undefined') {
                     delete expected[seq.join(' ')];
@@ -199,6 +214,8 @@ try {
             console.log(`        after the presses: ${first.clicked}`);
             console.log(`        save string:       ${first.saved || '(empty)'}`);
             console.log(`        after loading:     ${first.loaded}`);
+            // SHOW_ALL=1 lists every sequence that differs, for working on a fix.
+            if (process.env.SHOW_ALL) for (const m of list.slice(1)) console.log(`      ${m.seq.padEnd(18)} presses: ${m.clicked}   loaded: ${m.loaded}`);
         }
     }
 } finally {
