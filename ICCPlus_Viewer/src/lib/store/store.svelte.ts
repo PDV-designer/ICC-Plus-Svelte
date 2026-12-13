@@ -4443,6 +4443,32 @@ async function updateCount(localChoice: Choice | SelectableAddon, dChoice: Choic
     if (appliedNum === totalNum) await removeCount(localChoice, dChoice);
 }
 
+// For a multi-select whose count is below 0. When the value of a score changes by diff, changes the points given by
+// the minus presses already made by the same amount, and returns the change it made to the point total.
+function adjustMinusScore(aChoice: Choice | SelectableAddon, aScore: Score, point: PointType, diff: number) {
+    if (typeof aScore.isActiveMulMinus === 'undefined') return 0;
+
+    let change = 0;
+    for (let l = Math.abs(aChoice.multipleUseVariable); l >= 1; l--) {
+        if (!aScore.isActiveMulMinus[l]) continue;
+
+        change += aScore.multiplyByTimes ? diff * l : diff;
+    }
+    point.startingSum += change;
+
+    return change;
+}
+
+// Evaluates an expression score before a minus press below 0 gives its points, so that the press gives the
+// expression's current value. Leaves score.setValue as it was.
+function evaluateMinusExpression(point: PointType, score: Score) {
+    if (!score.useExpression || score.isRandom) return;
+
+    const hadSetValue = score.setValue;
+    setScoreValue(point, score);
+    if (!hadSetValue) delete score.setValue;
+}
+
 // For a multi-select whose count is below 0. Makes the points given by the minus presses already made match
 // whether the score's requirements are met now, and returns the change it made to the point total.
 function updateMinusScore(aChoice: Choice | SelectableAddon, aScore: Score, point: PointType, isMet: boolean) {
@@ -4813,6 +4839,15 @@ async function deselectUpdateScore(localChoice: Choice | SelectableAddon, localR
                         let expVal = oldVal - aScore.value;
                         if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && typeof aChoice.numMultipleTimesMinus !== 'undefined') {
                             const mul = aChoice.multipleUseVariable;
+                            if (mul < 0) {
+                                // expVal is the old value minus the new one.
+                                const change = adjustMinusScore(aChoice, aScore, point, -expVal);
+                                if (change !== 0) {
+                                    thisTmpScores.set(aScore.id, -change);
+                                    isChanged = true;
+                                    changedScores.add(aScore.idx);
+                                }
+                            }
 
                             for (let l = mul - 1; l >= 0; l--) {
                                 if (typeof aScore.isActiveMul !== 'undefined' && aScore.isActiveMul[l]) {
@@ -5286,6 +5321,14 @@ export async function selectUpdateScore(localChoice: Choice | SelectableAddon | 
             if (isChangedExp && !isChanged) {
                 if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && typeof aChoice.numMultipleTimesMinus !== 'undefined') {
                     const mul = aChoice.multipleUseVariable;
+                    if (mul < 0) {
+                        // expVal is the old value minus the new one.
+                        const change = adjustMinusScore(aChoice, aScore, point, -expVal);
+                        if (change !== 0) {
+                            thisTmpScores.set(aScore.id, -change);
+                            isChanged = true;
+                        }
+                    }
 
                     for (let l = mul - 1; l >= 0; l--) {
                         if (typeof aScore.isActiveMul === 'undefined') break;
@@ -5883,6 +5926,7 @@ async function deselectCalculateScore(localChoice: Choice | SelectableAddon, tmp
         if (isActive) {
             const point = pointTypeMap.get(score.id);
             if (typeof point !== 'undefined') {
+                if (options.isMultiple && !options.isPos) evaluateMinusExpression(point, score);
                 let val = score.value;
                 if (typeof score.discountScore !== 'undefined' && typeof score.discounts !== 'undefined') {
                     if (score.appliedDiscount) {
@@ -8667,6 +8711,14 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
             if (isChangedExp && !isChanged) {
                 if (aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable && typeof aChoice.numMultipleTimesMinus !== 'undefined') {
                     const mul = aChoice.multipleUseVariable;
+                    if (mul < 0) {
+                        // expVal is the old value minus the new one.
+                        const change = adjustMinusScore(aChoice, aScore, point, -expVal);
+                        if (change !== 0) {
+                            thisTmpScores.set(aScore.id, -change);
+                            isChanged = true;
+                        }
+                    }
 
                     for (let l = mul - 1; l >= 0; l--) {
                         if (typeof aScore.isActiveMul !== 'undefined' && aScore.isActiveMul[l]) {
@@ -9330,6 +9382,7 @@ async function selectedOneLessL(localChoice: Choice | SelectableAddon, localRow:
         if (checkRequirements(score.requireds) && !score.isActiveMulMinus[selNum]) {
             const point = pointTypeMap.get(score.id);
             if (typeof point !== 'undefined') {
+                evaluateMinusExpression(point, score);
                 let val = score.discountIsOn && typeof score.discountScore !== 'undefined' ? score.discountScore : score.value;
                 val = point.allowFloat ? val : Math.floor(val);
                 if (score.multiplyByTimes) {
