@@ -7,6 +7,7 @@
 // with nothing selected. After each sequence it records the point totals and counts, takes the save
 // string the app would write, loads that string into a newly built copy of the project, and
 // compares the totals and counts.
+// A project can also list the exact result it expects after some sequences, under `expect`.
 // It exits with code 1 if any sequence gives a different result after loading, except in the
 // projects marked `known`, where loading is already known to differ. Those are reported only.
 import { createRequire } from 'node:module';
@@ -61,15 +62,27 @@ const projects = [
     },
     {
         name: 'score with the expression {pt2} + 10, where B adds 5 to pt2',
+        // The expression is worth 10 before B is selected and 15 after.
+        expect: {
+            'A- B': 'pt=115 pt2=5 A:-1 B:1',
+            'B A-': 'pt=115 pt2=5 A:-1 B:1',
+            'A- A- B': 'pt=130 pt2=5 A:-2 B:1',
+            'A- B B': 'pt=110 pt2=0 A:-1 B:0',
+            'A- B A+': 'pt=100 pt2=5 A:0 B:1',
+            'A+ B': 'pt=85 pt2=5 A:1 B:1',
+        },
         build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
     },
     {
         // The value stored with the score is 0, as it can be in a project where only the expression was filled in.
         name: 'score with the expression {pt2} + 10 and a stored value of 0',
+        expect: { 'A-': 'pt=110 pt2=0 A:-1 B:0', 'A- A+': 'pt=100 pt2=0 A:0 B:0' },
         build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 0, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
     },
     {
         name: 'multiplied score with the expression {pt2} + 10, where B adds 5 to pt2',
+        // Reaching -1 gives 1 times the value and reaching -2 gives 2 times the value.
+        expect: { 'A- A-': 'pt=130 pt2=0 A:-2 B:0', 'A- A- B': 'pt=145 pt2=5 A:-2 B:1', 'A- A- B A+': 'pt=115 pt2=5 A:-1 B:1' },
         build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10', multiplyByTimes: true })]), plain('B', [score('pt2', -5)])] }),
     },
     // In the projects below, loading does not always match the button presses. The last one also
@@ -141,6 +154,8 @@ try {
         const actions = actionsFor(setUp(project));
         let tried = 0;
         const mismatches = { above: [], below: [] };
+        const unexpected = [];
+        const expected = { ...project.expect };
 
         let sequences = [[]];
         for (let length = 1; length <= MAX_STEPS; length++) {
@@ -153,6 +168,11 @@ try {
                     if (world.choices[0].multipleUseVariable < 0) wentBelow = true;
                 }
                 const clicked = snapshot(world);
+                const want = expected[seq.join(' ')];
+                if (typeof want !== 'undefined') {
+                    delete expected[seq.join(' ')];
+                    if (want !== clicked) unexpected.push({ seq: seq.join(' '), want, clicked });
+                }
                 const saved = getSelectedObjectId();
                 // Load into a newly built copy of the project, as opening the page and loading a save does.
                 const fresh = setUp(project);
@@ -163,9 +183,15 @@ try {
             }
         }
 
-        const total = mismatches.above.length + mismatches.below.length;
-        if (total > 0 && !project.known) failedProjects += 1;
+        for (const seq of Object.keys(expected)) unexpected.push({ seq, want: expected[seq], clicked: '(sequence longer than MAX_STEPS, not run)' });
+        const total = mismatches.above.length + mismatches.below.length + unexpected.length;
+        if ((total > 0 && !project.known) || unexpected.length > 0) failedProjects += 1;
         console.log(`${total === 0 ? 'PASS ' : project.known ? 'KNOWN' : 'FAIL '}  ${project.name}: ${tried} sequences, ${mismatches.below.length} differ after loading where A went below 0, ${mismatches.above.length} differ where it did not`);
+        for (const u of unexpected) {
+            console.log(`      wrong result after: ${u.seq}`);
+            console.log(`        expected: ${u.want}`);
+            console.log(`        actual:   ${u.clicked}`);
+        }
         for (const [label, list] of [['A went below 0', mismatches.below], ['A stayed at 0 or above', mismatches.above]]) {
             if (list.length === 0) continue;
             const first = list[0];
@@ -179,5 +205,5 @@ try {
     await server.close();
 }
 
-console.log(failedProjects === 0 ? '\nLoading matched the button presses in every project that is not marked known.' : `\n${failedProjects} project(s) not marked known had sequences that differ after loading.`);
+console.log(failedProjects === 0 ? '\nLoading matched the button presses in every project that is not marked known, and every expected result was right.' : `\n${failedProjects} project(s) failed.`);
 process.exit(failedProjects === 0 ? 0 : 1);
