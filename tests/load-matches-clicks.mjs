@@ -59,6 +59,19 @@ const projects = [
         name: 'score that requires B, point type cannot go under 0, C costs 25',
         build: () => ({ points: [point('pt', 20, { belowZeroNotAllowed: true })], choices: [multi('A', [score('pt', 10, needsChoice('B'))]), plain('B'), plain('C', [score('pt', 25)])] }),
     },
+    {
+        name: 'score with the expression {pt2} + 10, where B adds 5 to pt2',
+        build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
+    },
+    {
+        // The value stored with the score is 0, as it can be in a project where only the expression was filled in.
+        name: 'score with the expression {pt2} + 10 and a stored value of 0',
+        build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 0, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
+    },
+    {
+        name: 'multiplied score with the expression {pt2} + 10, where B adds 5 to pt2',
+        build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10', multiplyByTimes: true })]), plain('B', [score('pt2', -5)])] }),
+    },
     // In the projects below, loading does not always match the button presses. The last one also
     // differs when A stays above 0.
     {
@@ -75,11 +88,6 @@ const projects = [
         known: true,
         name: 'score that B discounts by 5',
         build: () => ({ points: [point('pt', 100)], choices: [multi('A', [score('pt', 10)]), plain('B', [], { discountOther: true, isDisChoices: true, discountChoices: ['A'], discountOperator: '1', discountValue: 5 })] }),
-    },
-    {
-        known: true,
-        name: 'score with the expression {pt2} + 10, where B adds 5 to pt2',
-        build: () => ({ points: [point('pt', 100), point('pt2', 0)], choices: [multi('A', [score('pt', 10, { useExpression: true, expValue: '{pt2} + 10' })]), plain('B', [score('pt2', -5)])] }),
     },
 ];
 
