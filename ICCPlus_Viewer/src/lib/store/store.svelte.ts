@@ -8658,6 +8658,9 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
             }
             delete aScore.isChangeDiscount;
             delete aScore.tmpDisScore;
+            // selectDiscount records the count at the time the discount was added. Loading does not use it, and a
+            // value left here would limit a later discount change to that many presses.
+            delete aScore.discountNum;
 
             if (!aChoice.isActive) break;
 
@@ -8666,7 +8669,8 @@ async function updateScores(localChoice: Choice | SelectableAddon, localRow: Row
             if (aScore.useExpression) {
                 const oldVal = aScore.value;
                 
-                setScoreValue(point, aScore, aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable, aChoice.multipleUseVariable);
+                // The value of the latest press is stored at index count - 1, as selectUpdateScore does.
+                setScoreValue(point, aScore, aChoice.isSelectableMultiple && aChoice.isMultipleUseVariable, aChoice.multipleUseVariable - 1);
                 if (oldVal !== aScore.value) {
                     expVal = oldVal - aScore.value;
                     if (!isChangedExp) {
