@@ -7,6 +7,10 @@
 // with nothing selected. After each sequence it records the point totals and counts, takes the save
 // string the app would write, loads that string into a newly built copy of the project, and
 // compares the totals and counts.
+// For sequences of up to CONTINUE_AFTER actions it also presses on after the load: it applies every
+// further sequence of 1 or 2 actions both to the project the buttons were pressed in and to the
+// loaded copy, and compares again. This finds state that loading restores differently from the
+// button presses even when the totals agree at the moment of loading.
 // A project can also list the exact result it expects after some sequences, under `expect`.
 // It exits with code 1 if any sequence gives a different result after loading, except in the
 // projects marked `known`, where loading is already known to differ. Those are reported only.
@@ -26,6 +30,7 @@ globalThis.document ??= { createElement: () => ({ innerHTML: '', textContent: ''
 globalThis.CSS ??= { supports: () => false, escape: (v) => String(v) };
 
 const MAX_STEPS = Number(process.env.MAX_STEPS ?? 5);
+const CONTINUE_AFTER = Number(process.env.CONTINUE_AFTER ?? 3);
 
 const point = (id, start, extra = {}) => ({ id, name: id, startingSum: start, initValue: start, activatedId: '', beforeText: '', afterText: '', ...extra });
 const score = (pointId, value, extra = {}) => ({ id: pointId, idx: `s-${Math.random()}`, value, type: '', requireds: [], beforeText: '', afterText: '', showScore: true, ...extra });
@@ -197,7 +202,9 @@ try {
     for (const project of projects) {
         const actions = actionsFor(setUp(project));
         let tried = 0;
-        const mismatches = { above: [], below: [] };
+        const mismatches = { above: [], below: [], later: [] };
+        const continuations = [...actions.map(a => [a]), ...actions.flatMap(a => actions.map(b => [a, b]))];
+        let continued = 0;
         const unexpected = [];
         const expected = { ...project.expect };
 
@@ -225,19 +232,32 @@ try {
                 const loaded = snapshot(fresh);
                 tried += 1;
                 if (clicked !== loaded) (wentBelow ? mismatches.below : mismatches.above).push({ seq: seq.join(' '), saved, clicked, loaded });
+
+                if (clicked !== loaded || seq.length > CONTINUE_AFTER) continue;
+                for (const more of continuations) {
+                    const pressed = setUp(project);
+                    for (const action of [...seq, ...more]) await act(pressed, action);
+                    const afterPresses = snapshot(pressed);
+                    const reloaded = setUp(project);
+                    await loadActivated(saved);
+                    for (const action of more) await act(reloaded, action);
+                    const afterLoad = snapshot(reloaded);
+                    continued += 1;
+                    if (afterPresses !== afterLoad) mismatches.later.push({ seq: `${seq.join(' ')}, save and load, then ${more.join(' ')}`, saved, clicked: afterPresses, loaded: afterLoad });
+                }
             }
         }
 
         for (const seq of Object.keys(expected)) unexpected.push({ seq, want: expected[seq], clicked: '(sequence longer than MAX_STEPS, not run)' });
-        const total = mismatches.above.length + mismatches.below.length + unexpected.length;
+        const total = mismatches.above.length + mismatches.below.length + mismatches.later.length + unexpected.length;
         if ((total > 0 && !project.known) || unexpected.length > 0) failedProjects += 1;
-        console.log(`${total === 0 ? 'PASS ' : project.known ? 'KNOWN' : 'FAIL '}  ${project.name}: ${tried} sequences, ${mismatches.below.length} differ after loading where A went below 0, ${mismatches.above.length} differ where it did not`);
+        console.log(`${total === 0 ? 'PASS ' : project.known ? 'KNOWN' : 'FAIL '}  ${project.name}: ${tried} sequences, ${mismatches.below.length} differ after loading where A went below 0, ${mismatches.above.length} differ where it did not, ${mismatches.later.length} of ${continued} continuations differ`);
         for (const u of unexpected) {
             console.log(`      wrong result after: ${u.seq}`);
             console.log(`        expected: ${u.want}`);
             console.log(`        actual:   ${u.clicked}`);
         }
-        for (const [label, list] of [['A went below 0', mismatches.below], ['A stayed at 0 or above', mismatches.above]]) {
+        for (const [label, list] of [['A went below 0', mismatches.below], ['A stayed at 0 or above', mismatches.above], ['the totals matched at loading and differed after more presses', mismatches.later]]) {
             if (list.length === 0) continue;
             const first = list[0];
             console.log(`      shortest case where ${label}: ${first.seq}`);
